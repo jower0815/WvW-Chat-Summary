@@ -1,4 +1,4 @@
-namespace WvWSummaryTool;
+﻿namespace WvWSummaryTool;
 
 internal sealed class SettingsForm : Form
 {
@@ -77,6 +77,9 @@ internal sealed class SettingsForm : Form
         layout.Controls.Add(buttons, 0, 12);
         layout.SetColumnSpan(buttons, 2);
         Controls.Add(layout);
+        AppTheme.Apply(this);
+        layout.Padding = new Padding(24);
+        AppTheme.Primary(save);
         AcceptButton = save;
         CancelButton = cancel;
     }

@@ -1,7 +1,17 @@
-namespace WvWSummaryTool;
+﻿namespace WvWSummaryTool;
 
 internal sealed class HistoryForm : Form
 {
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == Keys.Escape)
+        {
+            Close();
+            return true;
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
     private readonly ListBox _list = new() { Dock = DockStyle.Fill, HorizontalScrollbar = true };
     private readonly TextBox _preview = new() { Dock = DockStyle.Fill, ReadOnly = true };
     private readonly Label _status = new() { AutoSize = true };
@@ -67,6 +77,36 @@ internal sealed class HistoryForm : Form
         layout.Controls.Add(actions, 0, 3);
         layout.Controls.Add(_status, 0, 4);
         Controls.Add(layout);
+        AppTheme.Apply(this);
+        layout.Padding = new Padding(24);
+        layout.BackColor = AppTheme.Background;
+        heading.Font = new Font("Segoe UI", 12, FontStyle.Bold);
+        heading.ForeColor = AppTheme.Gold;
+        heading.Margin = new Padding(0, 0, 0, 16);
+        _time.ForeColor = _status.ForeColor = AppTheme.Muted;
+        _list.Font = new Font("Segoe UI", 11);
+        _list.HorizontalScrollbar = false;
+        _list.DrawMode = DrawMode.OwnerDrawFixed;
+        _list.ItemHeight = 60;
+        _list.DrawItem += (_, e) =>
+        {
+            if (e.Index < 0 || _list.Items[e.Index] is not FightHistoryEntry entry) return;
+            var selected = (e.State & DrawItemState.Selected) != 0;
+            using var background = new SolidBrush(selected ? Color.FromArgb(56, 64, 77) : AppTheme.Surface);
+            e.Graphics.FillRectangle(background, e.Bounds);
+            if (selected)
+            {
+                using var accent = new SolidBrush(AppTheme.Gold);
+                e.Graphics.FillRectangle(accent, e.Bounds.X, e.Bounds.Y, 3, e.Bounds.Height);
+            }
+            var top = new Rectangle(e.Bounds.X + 12, e.Bounds.Y + 7, Math.Max(0, e.Bounds.Width - 24), 24);
+            var bottom = new Rectangle(top.X, top.Y + 25, top.Width, 22);
+            TextRenderer.DrawText(e.Graphics, entry.Fight.Location?.Label ?? "WvW", _list.Font, top, selected ? AppTheme.Gold : AppTheme.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(e.Graphics, $"{entry.LogTime.LocalDateTime:g}  ·  {entry.Fight.Duration:m\\:ss}", _list.Font, bottom, AppTheme.Muted, TextFormatFlags.EndEllipsis);
+            e.DrawFocusRectangle();
+        };
+        split.SplitterWidth = 10;
+        AppTheme.Primary((Button)actions.Controls[0]);
         void RefreshHistory(object? sender, EventArgs e)
         {
             heading.Text = settings.T($"Letzte {history.Limit} eingelesene Fights – neueste zuerst", $"Last {history.Limit} imported fights – newest first");

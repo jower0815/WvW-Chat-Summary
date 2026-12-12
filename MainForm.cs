@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 
 namespace WvWSummaryTool;
 
@@ -12,6 +12,10 @@ internal sealed class MainForm : Form
     private bool _settingsOpen;
     private bool _busy;
     private readonly FightHistory _history;
+    private readonly Dictionary<string, Label> _teamStats = [];
+    private readonly Dictionary<string, Label> _teamTitles = [];
+    private readonly Label _fightHeading = new() { AutoSize = true };
+    private FightSummary? _displayedFight;
     private readonly System.Windows.Forms.Timer _scanTimer = new();
     private readonly CancellationTokenSource _scanCancellation = new();
     private bool _scanning;
@@ -39,8 +43,8 @@ internal sealed class MainForm : Form
     public MainForm()
     {
         Text = "WvW Summary Tool";
-        MinimumSize = new Size(720, 300);
-        Size = new Size(860, 340);
+        MinimumSize = new Size(920, 680);
+        Size = new Size(1040, 740);
         StartPosition = FormStartPosition.CenterScreen;
         _settings = AppSettings.Load(AppSettings.FilePath, out var warning);
         _history = FightHistory.Load(FightHistory.FilePath, out var historyWarning, _settings.HistoryLimit);
@@ -61,35 +65,73 @@ internal sealed class MainForm : Form
         _classesGreen.Click += async (_, _) => await ParseAndCopyTopSpecializationsAsync("Green");
         _classesBlue.Click += async (_, _) => await ParseAndCopyTopSpecializationsAsync("Blue");
         _settingsButton.Click += (_, _) => OpenSettings();
-        var pathRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoSize = true };
-        pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        pathRow.Controls.Add(_logPath, 0, 0);
-        pathRow.Controls.Add(_settingsButton, 1, 0);
-        pathRow.ColumnCount = 3;
-        pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        pathRow.Controls.Add(_historyButton, 2, 0);
-        var topButtons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
-        topButtons.Controls.Add(_topRed); topButtons.Controls.Add(_topGreen); topButtons.Controls.Add(_topBlue);
-        topButtons.Controls.Add(_cleanse);
         _cleanse.Click += async (_, _) => await RunCopyActionAsync(FormatCleanses);
-        var classButtons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
-        classButtons.Controls.Add(_classesRed); classButtons.Controls.Add(_classesGreen); classButtons.Controls.Add(_classesBlue);
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), RowCount = 10 };
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.Controls.Add(_folderLabel, 0, 0);
-        layout.Controls.Add(pathRow, 0, 1);
-        layout.Controls.Add(_previewLabel, 0, 2);
-        layout.Controls.Add(_preview, 0, 3); layout.Controls.Add(_copy, 0, 4); layout.Controls.Add(classButtons, 0, 5);
-        layout.Controls.Add(topButtons, 0, 6); layout.Controls.Add(_status, 0, 7);
-        layout.Controls.Add(_hotkeyHint, 0, 8);
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24), ColumnCount = 1, RowCount = 10, AutoScroll = true };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        for (var i = 0; i < 10; i++) layout.RowStyles.Add(new RowStyle(i == 2 ? SizeType.Percent : SizeType.AutoSize, i == 2 ? 100 : 0));
+        var header = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, Margin = new Padding(0, 0, 0, 18) };
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var title = new Label { Text = "WvW / SUMMARY", AutoSize = true, Font = new Font("Segoe UI", 20, FontStyle.Bold) };
+        header.Controls.Add(title, 0, 0);
+        header.Controls.Add(_historyButton, 1, 0);
+        header.Controls.Add(_settingsButton, 2, 0);
+        layout.Controls.Add(header, 0, 0);
+        _fightHeading.Margin = new Padding(0, 0, 0, 12);
+        layout.Controls.Add(_fightHeading, 0, 1);
+        var teams = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, MinimumSize = new Size(0, 210), Margin = new Padding(0, 0, 0, 18) };
+        var colors = new[] { "Red", "Green", "Blue" };
+        var classes = new[] { _classesRed, _classesGreen, _classesBlue };
+        var players = new[] { _topRed, _topGreen, _topBlue };
+        for (var i = 0; i < 3; i++)
+        {
+            teams.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.333f));
+            var card = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(16), Margin = new Padding(i == 0 ? 0 : 6, 0, i == 2 ? 0 : 6, 0) };
+            card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            card.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var heading = new Label { AutoSize = true, Font = new Font("Segoe UI", 13, FontStyle.Bold) };
+            var stats = new Label { AutoSize = true, Margin = new Padding(3, 10, 3, 12) };
+            _teamTitles[colors[i]] = heading;
+            _teamStats[colors[i]] = stats;
+            classes[i].Dock = players[i].Dock = DockStyle.Fill;
+            card.Controls.Add(heading, 0, 0);
+            card.Controls.Add(stats, 0, 1);
+            card.Controls.Add(classes[i], 0, 2);
+            card.Controls.Add(players[i], 0, 3);
+            teams.Controls.Add(card, i, 0);
+        }
+        layout.Controls.Add(teams, 0, 2);
+        layout.Controls.Add(_previewLabel, 0, 3);
+        _preview.Margin = new Padding(0, 6, 0, 12);
+        layout.Controls.Add(_preview, 0, 4);
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0) };
+        actions.Controls.Add(_copy);
+        actions.Controls.Add(_cleanse);
+        layout.Controls.Add(actions, 0, 5);
+        _status.Margin = new Padding(0, 10, 0, 4);
+        _status.AutoSize = true;
+        layout.Controls.Add(_status, 0, 6);
+        layout.Controls.Add(_hotkeyHint, 0, 7);
+        var source = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, Margin = new Padding(0, 18, 0, 0) };
+        source.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        source.Controls.Add(_folderLabel, 0, 0);
+        source.Controls.Add(_logPath, 0, 1);
+        layout.Controls.Add(source, 0, 8);
+        _scanStatus.Margin = new Padding(0, 8, 0, 0);
         layout.Controls.Add(_scanStatus, 0, 9);
         Controls.Add(layout);
+        AppTheme.Apply(this);
+        layout.BackColor = header.BackColor = teams.BackColor = actions.BackColor = source.BackColor = AppTheme.Background;
+        title.ForeColor = AppTheme.Gold;
+        _hotkeyHint.ForeColor = _scanStatus.ForeColor = _folderLabel.ForeColor = AppTheme.Muted;
+        AppTheme.Primary(_copy);
+        foreach (var color in colors) _teamTitles[color].ForeColor = AppTheme.Team(color);
+        _history.Changed += (_, _) => UpdateDashboard(_history.Entries.FirstOrDefault()?.Fight);
+        UpdateDashboard(_history.Entries.FirstOrDefault()?.Fight);
         _scanTimer.Tick += async (_, _) => await ScanHistoryAsync();
         Shown += async (_, _) => { _scanTimer.Start(); await ScanHistoryAsync(); };
         FormClosed += (_, _) => { _scanTimer.Dispose(); _scanCancellation.Cancel(); };
@@ -197,6 +239,7 @@ internal sealed class MainForm : Form
             var fight = await Task.Run(() => EvtcParser.Parse(log));
             var text = format(fight);
             if (text.Length > 199) throw new InvalidOperationException(_settings.T($"Die Chatzeile ist mit {text.Length} Zeichen zu lang.", $"The chat line is too long ({text.Length} characters)."));
+            UpdateDashboard(fight);
             _preview.Text = text;
             Clipboard.SetText(text);
             _status.Text = _settings.T($"Kopiert ({text.Length}/199 Zeichen): {Path.GetFileName(log)}", $"Copied ({text.Length}/199 characters): {Path.GetFileName(log)}");
@@ -224,12 +267,10 @@ internal sealed class MainForm : Form
 
     private void UpdateSettingsDisplay()
     {
-        _topRed.Text = _settings.T("Top 5 Einzelspieler Rot", "Top 5 players (Red)");
-        _topGreen.Text = _settings.T("Top 5 Einzelspieler Grün", "Top 5 players (Green)");
-        _topBlue.Text = _settings.T("Top 5 Einzelspieler Blau", "Top 5 players (Blue)");
-        _classesRed.Text = _settings.T("Top 5 Klassen Rot", "Top 5 classes (Red)");
-        _classesGreen.Text = _settings.T("Top 5 Klassen Grün", "Top 5 classes (Green)");
-        _classesBlue.Text = _settings.T("Top 5 Klassen Blau", "Top 5 classes (Blue)");
+        foreach (var button in new[] { _topRed, _topGreen, _topBlue }) button.Text = _settings.T("Top 5 Spieler kopieren", "Copy top 5 players");
+        foreach (var button in new[] { _classesRed, _classesGreen, _classesBlue }) button.Text = _settings.T("Top 5 Klassen kopieren", "Copy top 5 classes");
+        _cleanse.Text = _settings.T("Cleanses kopieren", "Copy cleanses");
+        UpdateDashboard(_displayedFight);
         _settingsButton.Text = _settings.T("Einstellungen …", "Settings …");
         _folderLabel.Text = _settings.T("ArcDPS-Logordner", "ArcDPS log folder");
         _previewLabel.Text = _settings.T("GW2-Chatzeile", "GW2 chat line");
@@ -237,6 +278,24 @@ internal sealed class MainForm : Form
         _logPath.Text = _settings.LogDirectory;
         _copy.Text = _settings.T($"Neuesten Fight kopieren ({_settings.HotkeyLabel})", $"Copy latest fight ({_settings.HotkeyLabel})");
         _hotkeyHint.Text = _settings.T($"{_settings.HotkeyLabel} kopiert nur die Fight-Zusammenfassung. Die Top-5-Buttons haben keinen Hotkey.", $"{_settings.HotkeyLabel} copies the fight summary only. The top 5 buttons have no hotkey.");
+    }
+
+    private void UpdateDashboard(FightSummary? fight)
+    {
+        var changed = !ReferenceEquals(_displayedFight, fight);
+        _displayedFight = fight;
+        if (changed && fight is not null) _preview.Text = SummaryFormatter.Format(fight);
+        _fightHeading.Text = fight is null
+            ? _settings.T("Bereit für den nächsten Fight · Warte auf Logs", "Ready for the next fight · Waiting for logs")
+            : $"{fight.Location?.Label ?? _settings.T("Letzter Fight", "Latest fight")}  ·  {fight.Duration:m\\:ss}  ·  {Path.GetFileName(fight.SourceFile)}";
+        foreach (var (color, stats) in _teamStats)
+        {
+            _teamTitles[color].Text = color switch { "Red" => _settings.T("ROTES TEAM", "RED TEAM"), "Green" => _settings.T("GRÜNES TEAM", "GREEN TEAM"), _ => _settings.T("BLAUES TEAM", "BLUE TEAM") };
+            var team = fight?.Teams.FirstOrDefault(t => t.Color == color);
+            if (team?.IsPlayerTeam == true) _teamTitles[color].Text += _settings.T(" · DU", " · YOU");
+            stats.Text = team is null ? _settings.T("Noch keine Teamdaten", "No team data yet")
+                : _settings.T($"{team.Players} Spieler · {team.Damage / 1000000.0:0.##}M Schaden\n{team.Downs} Downs · {team.Deaths} Deaths", $"{team.Players} players · {team.Damage / 1000000.0:0.##}M damage\n{team.Downs} downs · {team.Deaths} deaths");
+        }
     }
 
     private void OpenSettings()
