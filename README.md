@@ -7,6 +7,28 @@ the wiki's map image are part of the image itself.
 
 Portable Windows companion app for Guild Wars 2. It reads the newest ArcDPS WvW EVTC/ZEVTC log and copies a compact, 199-character-safe fight summary to the clipboard. It never sends input to the game.
 
+## Portable Windows release
+
+[Download portable Windows x64 ZIP (.NET included)](https://github.com/jower0815/WvW-Chat-Summary/releases/latest/download/WvWSummaryTool-win-x64.zip)
+
+The portable release targets 64-bit Windows and includes the .NET 10 Desktop
+Runtime. Users do not need to install .NET or the SDK. Extract the release ZIP
+and run `WvWSummaryTool.exe`. ArcDPS EVTC/ZEVTC logs are still required; select
+the log folder in Settings if automatic detection does not find it.
+Maps are embedded and work offline. Settings and history are saved per user,
+not alongside the executable.
+
+To build the portable package with the .NET 10 SDK, run:
+
+```powershell
+.\Publish-Portable.ps1
+```
+
+The script downloads the runtime packs from NuGet and creates
+`publish/WvWSummaryTool-win-x64.zip`. The publish profile bundles the runtime
+into the executable; native runtime components are extracted locally at launch.
+This package is for Windows x64, not ARM64, macOS or Linux.
+
 ## Usage
 
 1. Start `WvWSummaryTool.exe`.

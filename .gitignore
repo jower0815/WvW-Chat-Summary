@@ -4,3 +4,6 @@ obj/
 publish*/
 .build-appdata/
 *.user
+
+!Properties/PublishProfiles/*.pubxml
+!Properties/PublishProfiles/
